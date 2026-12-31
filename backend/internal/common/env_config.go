@@ -52,6 +52,8 @@ const (
 	URLDisabled string = "disabled"
 	// DefaultIconLibraryURL serves the selfh.st icon collection through jsDelivr
 	DefaultIconLibraryURL string = "https://cdn.jsdelivr.net/gh/selfhst/icons@main"
+	// DefaultLoginBgManifestURL points to the R2-hosted Pixiv login background manifest
+	DefaultLoginBgManifestURL string = "https://static.aryo.moe/pixiv-login-bg/manifest.json"
 	// DefaultFidoMetadataURL is the FIDO Alliance Metadata Service that passkey attestations are verified against
 	DefaultFidoMetadataURL string = "https://mds.fidoalliance.org"
 	// DefaultFidoConvenienceMetadataURL is the FIDO Alliance Convenience Metadata Service that the names and icons of passkey authenticators come from
@@ -152,6 +154,10 @@ type EnvConfigSchema struct {
 	// Setting it to "disabled" turns the icon library off, so Pocket ID never contacts it
 	IconLibraryURL string `env:"ICON_LIBRARY_URL" options:"trimTrailingSlash"`
 
+	// LoginBgManifestURL is the JSON manifest URL for the rotating sign-in background gallery
+	// Setting it to "disabled" keeps only the built-in background origin policy
+	LoginBgManifestURL string `env:"LOGIN_BG_MANIFEST_URL"`
+
 	// FidoMetadataURL is where the FIDO metadata for passkey attestation is downloaded from and refreshed, once for all replicas and only while attestation is required
 	// Setting it to "disabled" never downloads it, so the blob has to be placed at fido/mds.jwt in the file storage by hand, e.g. on air-gapped installs
 	FidoMetadataURL string `env:"FIDO_MDS_URL"`
@@ -226,6 +232,7 @@ func defaultConfig() EnvConfigSchema {
 		FrancisRuntimeAddress:      FrancisRuntimeEmbedded,
 		GeoLiteDBUrl:               MaxMindGeoLiteCityUrl,
 		IconLibraryURL:             DefaultIconLibraryURL,
+		LoginBgManifestURL:         DefaultLoginBgManifestURL,
 		FidoMetadataURL:            DefaultFidoMetadataURL,
 		FidoConvenienceMetadataURL: DefaultFidoConvenienceMetadataURL,
 		// These targets usually run next to Pocket ID on the same Docker network, cluster or LAN

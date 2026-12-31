@@ -27,6 +27,24 @@ func TestBuildCSP_AllowedFrameAncestors(t *testing.T) {
 	assert.Contains(t, csp, "frame-ancestors https://dashboard.example.com http://localhost:8080;")
 }
 
+func TestBuildCSP_LoginBgManifestOrigin(t *testing.T) {
+	original := common.EnvConfig.LoginBgManifestURL
+	t.Cleanup(func() { common.EnvConfig.LoginBgManifestURL = original })
+
+	common.EnvConfig.LoginBgManifestURL = common.DefaultLoginBgManifestURL
+	csp := BuildCSP("test-nonce")
+	assert.Contains(t, csp, "connect-src 'self' https://static.aryo.moe;")
+
+	common.EnvConfig.LoginBgManifestURL = common.URLDisabled
+	cspDisabled := BuildCSP("test-nonce")
+	assert.Contains(t, cspDisabled, "connect-src 'self';")
+
+	common.EnvConfig.LoginBgManifestURL = "https://static.aryo.moe;script-src 'unsafe-inline'"
+	cspInjected := BuildCSP("test-nonce")
+	assert.Contains(t, cspInjected, "connect-src 'self';")
+	assert.Equal(t, 1, strings.Count(cspInjected, "script-src"))
+}
+
 func TestBuildFormPostCSP(t *testing.T) {
 	csp := BuildFormPostCSP("test-nonce", "https://client.example.com/callback", "'sha256-abc123'")
 

@@ -92,6 +92,11 @@ func buildCSP(nonce string, formActionExtra, scriptSrcExtra []string) string {
 	if common.EnvConfig.PreviousAppURL != "" {
 		connectSrc += " " + common.EnvConfig.PreviousAppURL
 	}
+	if common.EnvConfig.LoginBgManifestURL != "" && !strings.EqualFold(common.EnvConfig.LoginBgManifestURL, common.URLDisabled) {
+		if bgOrigin := formActionSource(common.EnvConfig.LoginBgManifestURL); bgOrigin != "" {
+			connectSrc += " " + bgOrigin
+		}
+	}
 
 	return "default-src 'self'; " +
 		"connect-src " + connectSrc + "; " +

@@ -8,6 +8,9 @@
 <script lang="ts">
 	import { beforeNavigate, onNavigate } from '$app/navigation';
 	import PasskeyMoveStep from '#lib/components/auth/passkey-move-step.svelte';
+	import PixivBgControls from '#lib/components/auth/pixiv-bg-controls.svelte';
+	import PixivBgStage from '#lib/components/auth/pixiv-bg-stage.svelte';
+	import { pixivBgStore } from '#lib/components/auth/pixiv-bg-store.svelte.ts';
 	import StaySignedInStep from '#lib/components/auth/stay-signed-in-step.svelte';
 	import { ScrollArea } from '@pocket-id/ui/scroll-area';
 	import { appearance } from '#lib/components/appearance/appearance.svelte.ts';
@@ -46,9 +49,12 @@
 	const isCard = new MediaQuery('(min-width: 640px)');
 	// Matches the lg breakpoint where a wide card splits into two columns
 	const isTwoColumn = new MediaQuery('(min-width: 1024px)');
-	const photo = $derived(backgroundImageExists !== false);
-	// The panel layout puts the content beside the photo on desktop instead of on it, so without a photo the card stays
-	const split = $derived(appearance.saved.signInLayout === 'panel' && isTwoColumn.current && photo);
+	const pixivActive = $derived(pixivBgStore.enabled && !pixivBgStore.failed);
+	const photo = $derived(pixivActive || backgroundImageExists !== false);
+	// Keep the centered rounded glass card when the Pixiv background gallery is active
+	const split = $derived(
+		!pixivActive && appearance.saved.signInLayout === 'panel' && isTwoColumn.current && photo
+	);
 	// The second column of a wide step becomes a sheet on the photo, so only a wide step without one widens the content
 	const asking = $derived(keepSignedIn.asking || !!passkeyMove.outdatedPasskeyId);
 	const sideOnPhoto = $derived(split && wide && !!side && !asking);
@@ -76,6 +82,11 @@
 
 	beforeNavigate(() => {
 		if (card) previousCard = { rect: card.getBoundingClientRect(), at: performance.now() };
+	});
+
+	$effect(() => {
+		pixivBgStore.acquire();
+		return () => pixivBgStore.release();
 	});
 
 	// Leaving sign-up for the app unfolds the card into the app's surface, and the settings shell then fades in on it
@@ -277,20 +288,24 @@
 					: 'inset-0'
 			)}
 		>
-			<!-- On phones the photo fills the strip above the full-width sheet and follows its top edge, on wider screens it is the backdrop behind the card -->
-			<!-- Its height only transitions while the sheet slides, so a page that opens without a slide does not zoom the photo -->
-			<img
-				src={cachedBackgroundImage.getUrl()}
-				alt=""
-				class={cn(
-					'pointer-events-none absolute inset-x-0 top-0 h-(--strip) w-full object-cover opacity-0 transition-opacity duration-(--dur-slow) ease-in-out sm:h-full',
-					resizing && 'transition-[opacity,height]',
-					photoLoaded && 'opacity-100'
-				)}
-				style:--strip="{fullHeight ? 0 : innerHeight - cardHeight + 12}px"
-				onload={() => (backgroundImageExists = photoLoaded = true)}
-				onerror={() => (backgroundImageExists = false)}
-			/>
+			{#if pixivActive}
+				<PixivBgStage />
+			{:else}
+				<!-- On phones the photo fills the strip above the full-width sheet and follows its top edge, on wider screens it is the backdrop behind the card -->
+				<!-- Its height only transitions while the sheet slides, so a page that opens without a slide does not zoom the photo -->
+				<img
+					src={cachedBackgroundImage.getUrl()}
+					alt=""
+					class={cn(
+						'pointer-events-none absolute inset-x-0 top-0 h-(--strip) w-full object-cover opacity-0 transition-opacity duration-(--dur-slow) ease-in-out sm:h-full',
+						resizing && 'transition-[opacity,height]',
+						photoLoaded && 'opacity-100'
+					)}
+					style:--strip="{fullHeight ? 0 : innerHeight - cardHeight + 12}px"
+					onload={() => (backgroundImageExists = photoLoaded = true)}
+					onerror={() => (backgroundImageExists = false)}
+				/>
+			{/if}
 
 			<!-- The second column of a wide step rises onto the photo, so the content panel keeps its width -->
 			{#if sheet}
@@ -310,6 +325,10 @@
 		</div>
 	{/if}
 
+	{#if pixivActive}
+		<PixivBgControls />
+	{/if}
+
 	<div
 		bind:this={card}
 		class={cn(
@@ -323,7 +342,11 @@
 						photo
 							? 'max-sm:bg-surface max-sm:shadow-overlay max-sm:after:bg-surface max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-full max-sm:rounded-t-md max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:top-full max-sm:after:h-dvh'
 							: 'max-sm:h-full',
-						photo && fullHeight && 'max-sm:rounded-none'
+						photo && fullHeight && 'max-sm:rounded-none',
+						pixivActive && [
+							'pixiv-auth-card sm:w-[min(460px,100%-48px)] sm:rounded-[28px] max-sm:rounded-t-[24px]',
+							wide && 'lg:w-[min(980px,100%-64px)]'
+						]
 					]
 		)}
 	>
