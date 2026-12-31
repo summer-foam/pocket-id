@@ -215,6 +215,10 @@ html:has(.settings-content) {
 
 /* Pixiv frosted/smoked glass auth theme */
 .pixiv-bg-stage {
+	background-color: #e6edf6;
+}
+
+.dark .pixiv-bg-stage {
 	background-color: #0d1117;
 }
 
@@ -229,6 +233,12 @@ html:has(.settings-content) {
 		opacity 1000ms cubic-bezier(0.22, 1, 0.36, 1),
 		transform 8000ms cubic-bezier(0.16, 1, 0.3, 1);
 	will-change: opacity, transform;
+}
+
+.pixiv-bg-layer.is-initial {
+	transition:
+		opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+		transform 8000ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .pixiv-bg-layer.is-active {

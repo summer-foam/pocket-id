@@ -12,11 +12,25 @@ export interface PixivBgItem {
 	creditUrl?: string;
 }
 
+interface CachedManifest {
+	ts: number;
+	items: PixivBgItem[];
+}
+
+declare global {
+	interface Window {
+		__pixivManifestPromise?: Promise<unknown> | null;
+	}
+}
+
 const DEFAULT_MANIFEST_URL = 'https://static.aryo.moe/pixiv-login-bg/manifest.json';
 const RAW_MANIFEST_URL = (import.meta.env.VITE_LOGIN_BG_MANIFEST_URL as string | undefined)?.trim();
 const MANIFEST_URL = RAW_MANIFEST_URL !== undefined ? RAW_MANIFEST_URL : DEFAULT_MANIFEST_URL;
 const ENABLED = MANIFEST_URL !== '' && MANIFEST_URL.toLowerCase() !== 'disabled';
 
+const CACHE_KEY = 'pixiv-bg-manifest-v1';
+const NEXT_ID_KEY = 'pixiv-bg-next-id';
+const CACHE_TTL_MS = 60 * 60 * 1000;
 const SLIDE_INTERVAL_MS = 20_000;
 
 function shuffle<T>(items: T[]): T[] {
@@ -34,6 +48,59 @@ function isValidItem(entry: unknown): entry is PixivBgItem {
 	return (
 		typeof item.id === 'string' && typeof item.imageUrl === 'string' && item.imageUrl.length > 0
 	);
+}
+
+function orderWithPreloadedFirst(valid: PixivBgItem[], preferredId: string | null): PixivBgItem[] {
+	if (!preferredId) return shuffle(valid);
+	const preferred = valid.find((item) => item.id === preferredId);
+	if (!preferred) return shuffle(valid);
+	const rest = shuffle(valid.filter((item) => item.id !== preferredId));
+	return [preferred, ...rest];
+}
+
+function readCachedManifest(): CachedManifest | null {
+	if (typeof localStorage === 'undefined') return null;
+	try {
+		const raw = localStorage.getItem(CACHE_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as { ts?: unknown; items?: unknown };
+		const items = Array.isArray(parsed.items) ? parsed.items.filter(isValidItem) : [];
+		if (items.length === 0) return null;
+		return {
+			ts: typeof parsed.ts === 'number' ? parsed.ts : 0,
+			items
+		};
+	} catch {
+		return null;
+	}
+}
+
+function writeCachedManifest(items: PixivBgItem[]) {
+	if (typeof localStorage === 'undefined') return;
+	try {
+		const payload: CachedManifest = { ts: Date.now(), items };
+		localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+	} catch {
+		// Ignore quota / privacy mode failures
+	}
+}
+
+function readPreferredNextId(): string | null {
+	if (typeof localStorage === 'undefined') return null;
+	try {
+		return localStorage.getItem(NEXT_ID_KEY);
+	} catch {
+		return null;
+	}
+}
+
+function writePreferredNextId(id: string | undefined) {
+	if (typeof localStorage === 'undefined' || !id) return;
+	try {
+		localStorage.setItem(NEXT_ID_KEY, id);
+	} catch {
+		// Ignore storage failures
+	}
 }
 
 class PixivBgStore {
@@ -56,16 +123,51 @@ class PixivBgStore {
 		return this.items[this.index % this.items.length];
 	}
 
-	private preload(offset: number) {
+	private preload(offset: number, highPriority = false) {
 		if (typeof Image === 'undefined' || this.items.length === 0) return;
 		const next = this.items[(this.index + offset + this.items.length) % this.items.length];
 		if (!next) return;
 		const img = new Image();
+		if (highPriority) img.fetchPriority = 'high';
 		img.src = next.imageUrl;
 		if (next.avatarUrl) {
 			const avatar = new Image();
 			avatar.src = next.avatarUrl;
 		}
+		if (offset === 1 && this.items.length > 1) {
+			writePreferredNextId(next.id);
+		}
+	}
+
+	private async fetchRemoteManifest(): Promise<PixivBgItem[]> {
+		const preflight =
+			MANIFEST_URL === DEFAULT_MANIFEST_URL && typeof window !== 'undefined'
+				? window.__pixivManifestPromise
+				: null;
+		if (typeof window !== 'undefined') {
+			window.__pixivManifestPromise = null;
+		}
+
+		let data: unknown = preflight ? await preflight : null;
+		if (!data) {
+			const res = await fetch(MANIFEST_URL);
+			if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
+			data = (await res.json()) as unknown;
+		}
+
+		const valid = Array.isArray(data) ? data.filter(isValidItem) : [];
+		if (valid.length === 0) throw new Error('manifest empty');
+		return valid;
+	}
+
+	private hydrateItems(valid: PixivBgItem[], preferredId: string | null) {
+		this.items = orderWithPreloadedFirst(valid, preferredId);
+		this.index = 0;
+		this.elapsedMs = 0;
+		this.progress = 0;
+		this.ready = true;
+		this.preload(0, true);
+		this.preload(1);
 	}
 
 	init(): Promise<void> {
@@ -75,23 +177,42 @@ class PixivBgStore {
 		}
 		if (this.initPromise) return this.initPromise;
 
+		// Synchronously hydrate from SWR cache so returning visits paint instantaneously
+		const cached = readCachedManifest();
+		const preferredId = readPreferredNextId();
+		if (cached) {
+			this.hydrateItems(cached.items, preferredId);
+		}
+
+		const needsRefresh = !cached || Date.now() - cached.ts > CACHE_TTL_MS;
+		if (!needsRefresh) {
+			this.initPromise = Promise.resolve();
+			return this.initPromise;
+		}
+
 		this.initPromise = (async () => {
 			try {
-				const res = await fetch(MANIFEST_URL, { cache: 'no-cache' });
-				if (!res.ok) throw new Error(`manifest HTTP ${res.status}`);
-				const data = (await res.json()) as unknown;
-				const valid = Array.isArray(data) ? data.filter(isValidItem) : [];
-				if (valid.length === 0) throw new Error('manifest empty');
+				const valid = await this.fetchRemoteManifest();
+				writeCachedManifest(valid);
 
-				this.items = shuffle(valid);
-				this.index = 0;
-				this.elapsedMs = 0;
-				this.progress = 0;
-				this.ready = true;
-				this.preload(1);
+				if (!this.ready) {
+					this.hydrateItems(valid, preferredId);
+				} else {
+					// Keep the currently displayed slide stable during background SWR refresh
+					const currentId = this.current?.id;
+					const currentItem = currentId ? valid.find((item) => item.id === currentId) : undefined;
+					if (currentItem) {
+						const rest = shuffle(valid.filter((item) => item.id !== currentItem.id));
+						this.items = [currentItem, ...rest];
+						this.index = 0;
+						this.preload(1);
+					}
+				}
 			} catch {
-				this.failed = true;
-				this.stopLoop();
+				if (!this.ready) {
+					this.failed = true;
+					this.stopLoop();
+				}
 			}
 		})();
 

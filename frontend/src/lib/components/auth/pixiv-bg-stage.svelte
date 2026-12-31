@@ -5,6 +5,7 @@
 	let activeSlot = $state<0 | 1>(0);
 	let leavingSlot = $state<0 | 1 | -1>(-1);
 	let loadedId = $state<string>('');
+	let hasPainted = $state(false);
 
 	$effect(() => {
 		const slide = pixivBgStore.current;
@@ -14,19 +15,28 @@
 		const prevSlot = activeSlot;
 		const targetUrl = slide.imageUrl;
 		const targetId = slide.id;
+		const isFirstPaint = !hasPainted;
 
 		let cancelled = false;
-		const img = new Image();
-		img.onload = () => {
+		const commit = () => {
 			if (cancelled) return;
 			const nextLayers: [string, string] = [...layers];
 			nextLayers[nextSlot] = targetUrl;
 			layers = nextLayers;
-			leavingSlot = prevSlot;
+			leavingSlot = isFirstPaint ? -1 : prevSlot;
 			activeSlot = nextSlot;
 			loadedId = targetId;
+			hasPainted = true;
 		};
+
+		const img = new Image();
+		img.fetchPriority = isFirstPaint ? 'high' : 'auto';
+		img.onload = commit;
 		img.src = targetUrl;
+
+		if (img.complete && img.naturalWidth > 0) {
+			commit();
+		}
 
 		return () => {
 			cancelled = true;
@@ -40,6 +50,7 @@
 			<div
 				class={[
 					'pixiv-bg-layer',
+					leavingSlot === -1 && activeSlot === slot && 'is-initial',
 					activeSlot === slot && 'is-active',
 					leavingSlot === slot && activeSlot !== slot && 'is-leaving'
 				]}
